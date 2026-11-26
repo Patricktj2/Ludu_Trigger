@@ -16,7 +16,7 @@ auth = HTTPTokenAuth(scheme="Bearer") #En auth variabel som bruges til at authen
 
 @auth.verify_token #Denne del siger at det her under bruges til at tjekke tokens
 def verify_token(token):
-	if hmac-compare_digest(token.encode(), API_TOKEN.encode()):
+	if hmac.compare_digest(token.encode(), API_TOKEN.encode()):
 		return "klient"
 	return None
 
@@ -154,3 +154,20 @@ def gem_haendelse(data):
             return raekke
     except psycopg.errors.ForeignKeyViolation:
         abort(404, "Sessionen eller domænet findes ikke")
+
+@app.get("/maaling/status")
+@app.auth_required(auth)
+def maaling_status():
+    with db() as conn:
+        raekke = conn.execute(
+            "SELECT s.id, "
+            "(now() - s.startet < interval '60 seconds') OR EXISTS ("
+            "  SELECT 1 FROM haendelser h WHERE h.session_id = s.id "
+            "  AND h.type = 'dns_opslag' AND h.tidspunkt > now() - interval '60 seconds'"
+            ") AS maal "
+            "FROM sessions s WHERE s.afsluttet IS NULL "
+            "ORDER BY s.startet DESC LIMIT 1"
+        ).fetchone()
+    if raekke is None:
+        return {"session_id": None, "maal": False}
+    return {"session_id": raekke["id"], "maal": raekke["maal"]}
