@@ -7,10 +7,6 @@ import requests
 API_URL = "http://127.0.0.1:8000"
 LOGFIL = "/var/log/dnsmasq.log"
 
-# Regex til dnsmasq-linjer som: "... query[A] www.bet365.dk from 192.168.20.10"
-#   \[A\]            atoms: [ og ] er escaped, så de matcher som almindelige tegn
-#   [a-z0-9.-]+      set + kvantor: et eller flere tegn, som et domænenavn må have
-#   ( ... )          gruppe: det er domænet, vi henter ud med group(1)
 MONSTER = re.compile(r"query\[A\] ([a-z0-9.-]+) from", re.IGNORECASE)
 
 
@@ -40,13 +36,13 @@ def main():
     )
     domaener = dict(conn.execute("SELECT domaene, id FROM domaener").fetchall())
     headers = {"Authorization": "Bearer " + os.environ["API_TOKEN"]}
-    sidst_sendt = {}            # domæne -> tidspunkt for sidste hændelse
+    sidst_sendt = {}            
 
     with open(LOGFIL) as log:
-        log.seek(0, 2)          # hop til slutningen af filen: kun nye linjer
+        log.seek(0, 2)          
         while True:
             linje = log.readline()
-            if not linje:       # ingen ny linje endnu
+            if not linje:       
                 time.sleep(0.2)
                 continue
 
@@ -58,7 +54,7 @@ def main():
                 continue
 
             nu = time.time()
-            if nu - sidst_sendt.get(domaene, 0) < 30:   # samme domæne max hver 30. sek.
+            if nu - sidst_sendt.get(domaene, 0) < 30:   
                 continue
             sidst_sendt[domaene] = nu
 
@@ -83,5 +79,5 @@ def main():
                 print("Fejl ved at sende:", e)
 
 
-if __name__ == "__main__":      # kun når filen køres direkte, ikke når pytest importerer den
+if __name__ == "__main__":      
     main()
