@@ -7,7 +7,6 @@ from matplotlib.figure import Figure
 
 app = Flask(__name__)
 
-# Forbindelse til databasen. Oplysningerne kommer fra config.env, ikke fra koden
 def hent_forbindelse():
     return psycopg.connect(
         dbname=os.environ["DB_NAME"],
@@ -16,7 +15,6 @@ def hent_forbindelse():
         host="localhost",
     )
 
-# Henter alt data for én session. Bruges af både siden og grafen
 def hent_data(session_id):
     with hent_forbindelse() as forbindelse:
         session = forbindelse.execute(
@@ -25,7 +23,7 @@ def hent_data(session_id):
         if session is None:
             return None
         start = session[0]
-        # Kun data fra sessionens start og frem
+
         maalinger = forbindelse.execute(
             "SELECT sensor, vaerdi, tidspunkt FROM maalinger "
             "WHERE session_id = %s AND tidspunkt >= %s ORDER BY tidspunkt",
@@ -41,15 +39,12 @@ def hent_data(session_id):
         ).fetchall()
     return start, session[1], maalinger, haendelser
 
-# Gennemsnit af en liste. Giver None, hvis listen er tom
 def gennemsnit(vaerdier):
     if len(vaerdier) == 0:
         return None
     return sum(vaerdier) / len(vaerdier)
 
-# For hvert dns_opslag: puls og GSR i hvile mod de næste 30 sek.
 def lav_opsummering(start, afsluttet, maalinger, haendelser):
-    # Hvileniveau = gennemsnit af sessionens første 60 sek.
     graense = start + timedelta(seconds=60)
     hvile = {}
     for sensor in ("puls", "gsr"):
@@ -67,7 +62,6 @@ def lav_opsummering(start, afsluttet, maalinger, haendelser):
             "domaene": domaene,
             "kategori": kategori,
             "sekunder": int((tidspunkt - start).total_seconds()),
-            # Sessionen kører, og de 30 sek. er ikke gået endnu
             "maaler_stadig": afsluttet is None and sidste_maaling < slut,
         }
         for sensor in ("puls", "gsr"):
@@ -84,7 +78,6 @@ def lav_opsummering(start, afsluttet, maalinger, haendelser):
         raekker.append(raekke)
     return raekker
 
-# Forsiden: liste over alle sessioner, nyeste først
 @app.route("/")
 def forside():
     with hent_forbindelse() as forbindelse:
@@ -100,7 +93,6 @@ def forside():
 def video():
     return render_template("video.html")
 
-# Side for én session: graf og opsummering
 @app.route("/session/<int:session_id>")
 def session_side(session_id):
     data = hent_data(session_id)
@@ -108,11 +100,9 @@ def session_side(session_id):
         return "Sessionen findes ikke", 404
     start, afsluttet, maalinger, haendelser = data
     opsummering = lav_opsummering(start, afsluttet, maalinger, haendelser)
-    # kaerer er True, hvis sessionen ikke er afsluttet. Så genindlæser siden sig selv
     return render_template("session.html", session_id=session_id,
                            opsummering=opsummering, kaerer=afsluttet is None)
 
-# Selve grafen som PNG-billede
 @app.route("/graf/<int:session_id>.png")
 def graf(session_id):
     data = hent_data(session_id)
@@ -120,17 +110,14 @@ def graf(session_id):
         return "Sessionen findes ikke", 404
     start, afsluttet, maalinger, haendelser = data
 
-    # Sekunder siden sessionens start
     def sekunder(tidspunkt):
         return (tidspunkt - start).total_seconds()
 
-    # Del målingerne op i puls og GSR
     puls_tid = [sekunder(m[2]) for m in maalinger if m[0] == "puls"]
     puls_vaerdi = [m[1] for m in maalinger if m[0] == "puls"]
     gsr_tid = [sekunder(m[2]) for m in maalinger if m[0] == "gsr"]
     gsr_vaerdi = [m[1] for m in maalinger if m[0] == "gsr"]
 
-    # To grafer under hinanden med fælles tidsakse
     figur = Figure(figsize=(12, 7))
     ax_puls, ax_gsr = figur.subplots(2, 1, sharex=True)
     ax_puls.plot(puls_tid, puls_vaerdi, color="red")
@@ -139,7 +126,6 @@ def graf(session_id):
     ax_gsr.set_ylabel("GSR (µS)")
     ax_gsr.set_xlabel("Sekunder siden start")
 
-    # Lodrette streger: sort stiplet = gambling-domæne, orange = vibration
     for haendelse_type, tidspunkt, domaene, kategori in haendelser:
         x = sekunder(tidspunkt)
         if haendelse_type == "dns_opslag":
@@ -151,14 +137,10 @@ def graf(session_id):
             ax_puls.axvline(x, color="orange", linestyle=":")
             ax_gsr.axvline(x, color="orange", linestyle=":")
 
-    # Gem som PNG i hukommelsen og send det til browseren
     billede = io.BytesIO()
     figur.savefig(billede, format="png", dpi=100)
     svar = Response(billede.getvalue(), mimetype="image/png")
-    # Browseren må ikke gemme grafen, så den er frisk ved hver opdatering
     svar.headers["Cache-Control"] = "no-store"
     return svar
-
-# Kun til test. På serveren kører gunicorn den
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
