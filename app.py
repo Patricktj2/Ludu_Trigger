@@ -12,9 +12,9 @@ DB_PASSWORD = os.environ["DB_PASSWORD"]
 API_TOKEN = os.environ["API_TOKEN"]
 
 app = APIFlask(__name__, title="Anti-Ludo-Trigger API", version="1.0")
-auth = HTTPTokenAuth(scheme="Bearer") #En auth variabel som bruges til at authenticate
+auth = HTTPTokenAuth(scheme="Bearer") 
 
-@auth.verify_token #Denne del siger at det her under bruges til at tjekke tokens
+@auth.verify_token 
 def verify_token(token):
 	if hmac.compare_digest(token.encode(), API_TOKEN.encode()):
 		return "klient"
