@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <title>Anti-Ludo-Trigger</title>
+</head>
+<body>
+<p><a href="/">Alle sessioner</a> | <a href="/video">Video til Trigger test</a></p>
+  <h1>Sessioner</h1>
+  <table border="1" cellpadding="6">
+    <tr><th>ID</th><th>Klient</th><th>Startet</th><th>Status</th></tr>
+    {% for s in sessions %}
+    <tr>
+      <td><a href="/session/{{ s[0] }}">{{ s[0] }}</a></td>
+      <td>{{ s[1] }}</td>
+      <td>{{ s[2].strftime("%d-%m-%Y %H:%M:%S") }}</td>
+      <td>{% if s[3] %}Afsluttet{% else %}Kører{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</body>
+</html>

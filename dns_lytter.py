@@ -1,68 +1,87 @@
 import os
 import re
 import time
-
 import psycopg
 import requests
 
-conn = psycopg.connect(
-    dbname=os.environ["DB_NAME"],
-    user=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    host="localhost",
-    autocommit=True,
-)
-domaener = dict(conn.execute("SELECT domaene, id FROM domaener").fetchall())  # Fx {"bet365.dk": 1}
-headers = {"Authorization": "Bearer " + os.environ["API_TOKEN"]}
-sidst_sendt = {}  # Hvornår hvert domæne sidst gav en hændelse
+API_URL = "http://127.0.0.1:8000"
+LOGFIL = "/var/log/dnsmasq.log"
 
-log = open("/var/log/dnsmasq.log")
-log.seek(0, 2)  # 0 = Starten af filens (linjens) bytes, 2 = Fra slutningen af filen
-print("Lytter -", len(domaener), "domæner")
+# Regex til dnsmasq-linjer som: "... query[A] www.bet365.dk from 192.168.20.10"
+#   \[A\]            atoms: [ og ] er escaped, så de matcher som almindelige tegn
+#   [a-z0-9.-]+      set + kvantor: et eller flere tegn, som et domænenavn må have
+#   ( ... )          gruppe: det er domænet, vi henter ud med group(1)
+MONSTER = re.compile(r"query\[A\] ([a-z0-9.-]+) from", re.IGNORECASE)
 
-while True:
-    linje = log.readline()
-    if not linje: #Tjekker om der er en ny linje hvert 200 milisekundt
-        time.sleep(0.2)  # Ingen nye linjer endnu
-        continue
 
-    m = re.search(r"query\[A\] (\S+) from", linje)
-    # query\[  = teksten "query[" (\[ betyder et almindeligt [-tegn)
-    # A\]      = "A]" - kun IPv4-opslag
-    # (\S+)    = fanger domænet: alle tegn indtil næste mellemrum
-    # from     = teksten efter domænet, så vi ved det er en opslagslinje
+def find_domaene(linje):
+    """Returnerer domænenavnet fra en dnsmasq-linje (små bogstaver), eller None."""
+    match = MONSTER.search(linje)
+    if match:
+        return match.group(1).lower()
+    return None
 
-    if not m: # Hvis linjen ikke er et dns opslag går den videre
-        continue
 
-    navn = m.group(1).lower() # Henter domænet via regex og konvertere det til små bogstaver
+def find_gambling(navn, domaener):
+    """Returnerer det gambling-domæne, navnet hører til (også underdomæner), eller None."""
+    for d in domaener:
+        if navn == d or navn.endswith("." + d):
+            return d
+    return None
 
-    domaene = None
 
-    for d in domaener: # Går igennem hvert domæne i databasen
-        if navn == d or navn.endswith("." + d):  # Tjekker både navnet og underdomæner med navn.endswith("." + d) så den kun tjekker xxx.bet365.dk f.eks
-            domaene = d
-    if domaene is None:
-        continue
+def main():
+    conn = psycopg.connect(
+        dbname=os.environ["DB_NAME"],
+        user=os.environ["DB_USER"],
+        password=os.environ["DB_PASSWORD"],
+        host="localhost",
+        autocommit=True,
+    )
+    domaener = dict(conn.execute("SELECT domaene, id FROM domaener").fetchall())
+    headers = {"Authorization": "Bearer " + os.environ["API_TOKEN"]}
+    sidst_sendt = {}            # domæne -> tidspunkt for sidste hændelse
 
-    if time.time() - sidst_sendt.get(domaene, 0) < 30:  # Spring over hvis domænet gav en hændelse for under 30 sek. siden
-        continue                                        # En browser laver mange DNS-opslag når en side åbnes, så vi sender kun én hændelse
-    sidst_sendt[domaene] = time.time()
+    with open(LOGFIL) as log:
+        log.seek(0, 2)          # hop til slutningen af filen: kun nye linjer
+        while True:
+            linje = log.readline()
+            if not linje:       # ingen ny linje endnu
+                time.sleep(0.2)
+                continue
 
-    session = conn.execute(
-        "SELECT id FROM sessions WHERE afsluttet IS NULL ORDER BY startet DESC LIMIT 1" #Finder kun den aktive og nyeste session, hvor LIMIT 1 kun giver en række
-    ).fetchone() #Henter rækken som en tuple
-    if session is None:
-        print("Ingen aktiv session:", domaene)
-        continue
+            navn = find_domaene(linje)
+            if navn is None:
+                continue
+            domaene = find_gambling(navn, domaener)
+            if domaene is None:
+                continue
 
-    try:
-        r = requests.post(
-            "http://localhost:8000/haendelser",
-            json={"session_id": session[0], "type": "dns_opslag", "domaene_id": domaener[domaene]},
-            headers=headers,
-            timeout=3,
-        )
-        print("DNS-opslag:", domaene, "- svar", r.status_code)
-    except requests.RequestException as e:
-        print("Fejl ved afsendelse:", e)
+            nu = time.time()
+            if nu - sidst_sendt.get(domaene, 0) < 30:   # samme domæne max hver 30. sek.
+                continue
+            sidst_sendt[domaene] = nu
+
+            session = conn.execute(
+                "SELECT id FROM sessions WHERE afsluttet IS NULL "
+                "ORDER BY startet DESC LIMIT 1"
+            ).fetchone()
+            if session is None:
+                print("Ingen aktiv session")
+                continue
+
+            try:
+                r = requests.post(
+                    API_URL + "/haendelser",
+                    headers=headers,
+                    json={"session_id": session[0], "type": "dns_opslag",
+                          "domaene_id": domaener[domaene]},
+                    timeout=5,
+                )
+                print(domaene, "->", r.status_code)
+            except requests.RequestException as e:
+                print("Fejl ved at sende:", e)
+
+
+if __name__ == "__main__":      # kun når filen køres direkte, ikke når pytest importerer den
+    main()

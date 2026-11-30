@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <title>Session {{ session_id }}</title>
+  {% if kaerer %}<meta http-equiv="refresh" content="5">{% endif %}
+</head>
+<body>
+<p><a href="/">Alle sessioner</a> | <a href="/video">Video til Trigger test</a></p>
+  <p><a href="/">&larr; Alle sessioner</a></p>
+  <h1>Session {{ session_id }}</h1>
+
+  <img src="/graf/{{ session_id }}.png" alt="Graf over puls og GSR" style="max-width:100%">
+
+  <h2>Opsummering pr. gambling-domæne</h2>
+  <p>Hvileniveau = gennemsnit af de første 60 sek. Efter opslag = gennemsnit af de næste 30 sek.</p>
+  {% if opsummering %}
+  <table border="1" cellpadding="6">
+    <tr>
+      <th>Domæne</th><th>Kategori</th><th>Opslag (sek. efter start)</th>
+      <th>Puls (bpm): hvile &rarr; efter</th><th>GSR (&micro;S): hvile &rarr; efter</th>
+    </tr>
+    {% for r in opsummering %}
+    <tr>
+      <td>{{ r.domaene }}{% if r.maaler_stadig %} (måler stadig){% endif %}</td>
+      <td>{{ r.kategori }}</td>
+      <td>{{ r.sekunder }}</td>
+      <td>{% if r.puls_pct is not none %}{{ "%.1f"|format(r.puls_hvile) }} &rarr; {{ "%.1f"|format(r.puls_efter) }} ({{ "%+.0f"|format(r.puls_pct) }} %){% else %}-{% endif %}</td>
+      <td>{% if r.gsr_pct is not none %}{{ "%.1f"|format(r.gsr_hvile) }} &rarr; {{ "%.1f"|format(r.gsr_efter) }} ({{ "%+.0f"|format(r.gsr_pct) }} %){% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>Ingen gambling-domæner åbnet i denne session endnu.</p>
+  {% endif %}
+</body>
+</html>

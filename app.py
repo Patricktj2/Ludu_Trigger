@@ -98,6 +98,7 @@ def opret_klient(data):
 def opret_session(data):
     try:
         with db() as conn:
+            conn.execute("UPDATE sessions SET afsluttet = now() WHERE afsluttet IS NULL")
             return conn.execute(
                 "INSERT INTO sessions (klient_id) VALUES (%s) RETURNING *",
                 (data["klient_id"],),
@@ -131,6 +132,22 @@ def hent_maalinger(session_id):
             "SELECT * FROM maalinger WHERE session_id = %s ORDER BY tidspunkt",
             (session_id,),
         ).fetchall()
+
+@app.get("/sessions/<int:session_id>/opsummering")
+@app.auth_required(auth)
+
+def opsummering(session_id):
+    with db() as conn:
+        raekker = conn.execute(
+            "SELECT sensor, COUNT(*) AS antal, "
+            "ROUND(AVG(vaerdi)::numeric, 1)::float AS gennemsnit, "
+            "MIN(vaerdi)::float AS laveste, MAX(vaerdi)::float AS hoejeste "
+            "FROM maalinger WHERE session_id = %s "
+            "GROUP BY sensor "
+            "HAVING COUNT(*) >= 10",
+            (session_id,),
+        ).fetchall()
+    return {"session_id": session_id, "sensorer": raekker}
 
 @app.post("/haendelser")
 @app.auth_required(auth)
