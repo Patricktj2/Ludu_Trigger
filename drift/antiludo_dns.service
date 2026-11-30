@@ -1,0 +1,15 @@
+[Unit]
+Description=Anti-Ludo-Trigger DNS-lytter
+After=network.target dnsmasq.service antiludo_api.service
+
+[Service]
+User=antiludoapi
+Group=antiludoapi
+WorkingDirectory=/home/gruppe11/antiludo
+EnvironmentFile=/etc/antiludoapi/config.env
+ExecStart=/home/gruppe11/antiludo/venv/bin/python -u dns_lytter.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Anti_Ludo_Trigger API
+After=network.target postgresql.service
+
+[Service]
+User=antiludoapi
+Group=antiludoapi
+WorkingDirectory=/home/gruppe11/antiludo
+EnvironmentFile=/etc/antiludoapi/config.env
+ExecStart=/home/gruppe11/antiludo/venv/bin/gunicorn -w 3 -b 0.0.0.0:8000 --no-control-socket app:app
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
